@@ -1,0 +1,185 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function account() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function owner() {
+      return signedIn() && account().role == 'pemilik';
+    }
+    function resident() {
+      return signedIn() && account().role == 'penghuni';
+    }
+    function myResidentId() {
+      return account().residentId;
+    }
+    function validText(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength;
+    }
+    function residentData(id) {
+      return get(/databases/$(database)/documents/residents/$(id)).data;
+    }
+    function active(id) {
+      return residentData(id).active == true;
+    }
+    function claimable(id, email) {
+      return active(id)
+        && residentData(id).email == email
+        && !('userId' in residentData(id));
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'role', 'name', 'phone', 'notifications', 'residentId'
+        ])
+        && request.resource.data.role == 'penghuni'
+        && validText(request.resource.data.name, 80)
+        && validText(request.resource.data.phone, 24)
+        && request.resource.data.notifications is bool
+        && validText(request.resource.data.residentId, 128)
+        && claimable(request.resource.data.residentId, request.auth.token.email)
+        && request.resource.data.name
+          == residentData(request.resource.data.residentId).name
+        && request.resource.data.phone
+          == residentData(request.resource.data.residentId).phone;
+      allow update: if signedIn() && request.auth.uid == uid
+        && (
+          (owner()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'phone', 'notifications'])
+            && validText(request.resource.data.name, 80)
+            && validText(request.resource.data.phone, 24)
+            && request.resource.data.notifications is bool)
+          ||
+          (resident()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['notifications'])
+            && request.resource.data.notifications is bool)
+        );
+    }
+
+    match /residents/{id} {
+      function validResident(data) {
+        return data.keys().hasOnly([
+            'name', 'email', 'phone', 'room', 'start', 'active', 'userId'
+          ])
+          && validText(data.name, 80)
+          && validText(data.email, 254)
+          && data.email == data.email.lower()
+          && validText(data.phone, 24)
+          && data.room is int && data.room >= 1 && data.room <= 14
+          && data.start is string
+          && data.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && data.active is bool
+          && (!('userId' in data) || validText(data.userId, 128));
+      }
+      function markerKept(data) {
+        return ('userId' in resource.data
+            && 'userId' in data
+            && data.userId == resource.data.userId)
+          || (!('userId' in resource.data) && !('userId' in data));
+      }
+
+      // A resident may read their own record, including after being archived.
+      allow get: if owner()
+        || (signedIn() && (
+          resource.data.email == request.auth.token.email
+          || ('userId' in resource.data
+            && resource.data.userId == request.auth.uid)
+        ));
+
+      // Activation searches by the signed-in account's own email only.
+      allow list: if owner()
+        || (signedIn()
+          && resource.data.email == request.auth.token.email);
+
+      allow create: if owner()
+        && validResident(request.resource.data)
+        && request.resource.data.active
+        && !('userId' in request.resource.data);
+
+      allow update: if (
+        owner()
+          && resource.data.active
+          && validResident(request.resource.data)
+          && markerKept(request.resource.data)
+          && (request.resource.data.active
+            || request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['active']))
+      ) || (
+        signedIn()
+          && resource.data.active
+          && !('userId' in resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['userId'])
+          && request.resource.data.userId == request.auth.uid
+          && resource.data.email == request.auth.token.email
+      );
+    }
+
+    match /payments/{id} {
+      function validPayment(p) {
+        return p.keys().hasOnly([
+            'residentId', 'period', 'paid', 'ownerId', 'ownerName', 'updatedAt'
+          ])
+          && p.period is int && p.period >= 0
+          && id == p.residentId + '_' + string(p.period)
+          && p.ownerId == request.auth.uid && active(p.residentId)
+          && p.updatedAt == request.time
+          && p.paid.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && (p.period == 0 || exists(
+            /databases/$(database)/documents/payments/$(p.residentId + '_0')));
+      }
+      function keepsRecorder() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['paid', 'ownerName', 'updatedAt'])
+          && request.resource.data.ownerId == resource.data.ownerId
+          && (request.resource.data.ownerName == resource.data.ownerName
+              || !('ownerName' in resource.data));
+      }
+      allow read: if owner()
+        || (resident() && active(myResidentId())
+          && resource.data.residentId == myResidentId());
+      allow create: if owner() && validPayment(request.resource.data)
+        && validText(request.resource.data.ownerName, 80);
+      allow update: if owner() && validPayment(request.resource.data)
+        && validText(request.resource.data.ownerName, 80)
+        && keepsRecorder();
+      allow delete: if owner() && resource.data.period > 0
+        && active(resource.data.residentId);
+    }
+
+    match /messages/{id} {
+      function validMessage(m) {
+        return m.createdAt == request.time
+          && validText(m.title, 100)
+          && validText(m.body, 3000)
+          && m.recipients is list && m.recipients.size() > 0
+          && (m.keys().hasOnly(['title', 'body', 'createdAt', 'recipients'])
+            || (m.keys().hasOnly([
+                'title', 'body', 'createdAt', 'recipients',
+                'billId', 'recipientName'
+              ])
+              && m.recipients.size() == 1
+              && active(m.recipients[0])
+              && m.billId.matches(m.recipients[0] + '_[0-9]+')
+              && !exists(
+                /databases/$(database)/documents/payments/$(m.billId))));
+      }
+      allow read: if owner()
+        || (resident() && active(myResidentId())
+          && myResidentId() in resource.data.recipients);
+      allow create: if owner() && validMessage(request.resource.data);
+      // Resending a reminder updates the same daily document. Announcements
+      // have no billId and cannot be replaced.
+      allow update: if owner() && 'billId' in resource.data
+        && validMessage(request.resource.data)
+        && request.resource.data.billId == resource.data.billId;
+    }
+  }
+}
