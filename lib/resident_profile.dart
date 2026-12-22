@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'data.dart';
 import 'password.dart';
@@ -17,17 +16,7 @@ class ResidentProfile extends StatefulWidget {
 }
 
 class _ResidentProfileState extends State<ResidentProfile> {
-  late final Stream<Ledger> payments;
   bool busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final id = widget.resident.id;
-    payments = id == null
-        ? Stream.value(const Ledger({}))
-        : widget.repo.paymentsFor(id);
-  }
 
   Future<void> run(Future<void> Function() work, [String? message]) async {
     try {
@@ -90,7 +79,6 @@ class _ResidentProfileState extends State<ResidentProfile> {
   @override
   Widget build(BuildContext context) {
     final resident = widget.resident;
-    final startLabel = DateFormat('d MMMM yyyy', 'id').format(resident.start);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -130,19 +118,6 @@ class _ResidentProfileState extends State<ResidentProfile> {
               _ProfileInfo(
                 Icons.meeting_room_outlined,
                 '${resident.roomLabel} · Kos Alin Biru',
-              ),
-              const Divider(height: 1),
-              StreamBuilder<Ledger>(
-                stream: payments,
-                builder: (context, snapshot) {
-                  final anchor =
-                      snapshot.data?.dates['${resident.id}_0'] ??
-                      resident.start;
-                  return _ProfileInfo(
-                    Icons.calendar_today_outlined,
-                    'Mulai sewa $startLabel · jatuh tempo tgl ${anchor.day}',
-                  );
-                },
               ),
             ],
           ),

@@ -1092,10 +1092,7 @@ void main() {
     expect(find.text('siti@example.test'), findsOneWidget);
     expect(find.text('08123456789'), findsOneWidget);
     expect(find.text('Kamar 01 · Kos Alin Biru'), findsOneWidget);
-    expect(
-      find.text('Mulai sewa 5 Januari 2026 · jatuh tempo tgl 5'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Mulai sewa'), findsNothing);
     expect(find.text('Ubah Kata Sandi'), findsOneWidget);
     expect(find.text('Pengaturan Notifikasi'), findsOneWidget);
     expect(find.text('Tentang KostKita'), findsOneWidget);

@@ -101,29 +101,36 @@ class _NextPaymentCard extends StatelessWidget {
     return Panel(
       padding: const EdgeInsets.all(16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              Expanded(
-                child: Text(
-                  'Pembayaran berikutnya',
-                  style: bold.copyWith(fontSize: 14),
-                ),
+              const Text(
+                'Pembayaran berikutnya',
+                style: residentCardTitle,
               ),
-              const SizedBox(width: 8),
               ResidentStatusBadge(status),
             ],
           ),
           const SizedBox(height: 14),
-          _InfoLine('Tanggal jatuh tempo', fullDate(bill.due)),
+          _PaymentDetail(
+            'Tanggal jatuh tempo',
+            fullDate(bill.due),
+            valueStyle: residentTitle,
+          ),
+          const SizedBox(height: 12),
+          _PaymentDetail('Periode sewa', bill.range),
           const SizedBox(height: 10),
-          _InfoLine('Periode sewa', bill.range),
-          const SizedBox(height: 10),
-          _InfoLine(
+          _PaymentDetail(
             'Sisa waktu',
             remainingLabel(bill, now),
-            color: status == PaymentStatus.late ? danger : orange,
+            valueStyle: residentCardTitle.copyWith(
+              color: status == PaymentStatus.late ? danger : orange,
+            ),
           ),
         ],
       ),
@@ -131,29 +138,23 @@ class _NextPaymentCard extends StatelessWidget {
   }
 }
 
-class _InfoLine extends StatelessWidget {
-  const _InfoLine(this.title, this.value, {this.color = ink});
+class _PaymentDetail extends StatelessWidget {
+  const _PaymentDetail(
+    this.title,
+    this.value, {
+    this.valueStyle = residentCardTitle,
+  });
   final String title;
   final String value;
-  final Color color;
+  final TextStyle valueStyle;
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Expanded(child: Text(title, style: label.copyWith(fontSize: 13))),
-      const SizedBox(width: 12),
-      Flexible(
-        child: Text(
-          value,
-          textAlign: TextAlign.end,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
-        ),
-      ),
+      Text(title, style: label),
+      const SizedBox(height: 2),
+      Text(value, style: valueStyle),
     ],
   );
 }

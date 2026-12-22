@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart'
     show FirebaseAuthPlatform;
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
@@ -124,7 +125,12 @@ class EmulatorRepository implements KosRepository {
     // Reapply the Auth emulator before a persisted user is restored after a
     // full page reload; release web builds do not persist this by default.
     FirebaseAuthPlatform.persistWebEmulatorOrigin = true;
-    final app = await Firebase.initializeApp(demoProjectId: 'demo-koskita');
+    final app = await Firebase.initializeApp(
+      // Native Firestore resolves the default app when creating its delegate.
+      // Keep the existing app name on web to preserve saved browser sessions.
+      name: kIsWeb ? null : defaultFirebaseAppName,
+      demoProjectId: 'demo-koskita',
+    );
     final auth = FirebaseAuth.instanceFor(app: app);
     final db = FirebaseFirestore.instanceFor(app: app);
     await auth.useAuthEmulator('127.0.0.1', 9099);
@@ -354,8 +360,7 @@ class EmulatorRepository implements KosRepository {
     User? created;
     try {
       // A secondary app creates the login without replacing the owner session.
-      // The primary app is named after demoProjectId, so Firebase.app() would
-      // not find it; reuse its options directly.
+      // Reuse the primary app's options, including when it is named on web.
       secondary = await Firebase.initializeApp(
         name: appName,
         options: _app.options,
